@@ -41,15 +41,22 @@ function getNavItems(role?: UserRole): NavItem[] {
   if (role === UserRole.OWNER) {
     return [
       {
+        href: '/owner',
+        label: 'Tổng quan',
+        shortLabel: 'Tổng quan',
+        icon: ChartLineUp,
+        matchExact: true,
+      },
+      {
         href: '/owner/venues',
-        label: 'Sân của tôi',
-        shortLabel: 'Sân',
+        label: 'Cụm sân',
+        shortLabel: 'Cụm sân',
         icon: Storefront,
       },
       {
         href: '/owner/bookings',
-        label: 'Lịch & Chặn giờ',
-        shortLabel: 'Lịch đặt',
+        label: 'Đặt chỗ',
+        shortLabel: 'Đặt chỗ',
         icon: CalendarCheck,
       },
       {
@@ -57,12 +64,6 @@ function getNavItems(role?: UserRole): NavItem[] {
         label: 'Khuyến mãi',
         shortLabel: 'Ưu đãi',
         icon: Tag,
-      },
-      {
-        href: '/owner/analytics',
-        label: 'Doanh thu',
-        shortLabel: 'Thống kê',
-        icon: ChartLineUp,
       },
     ];
   }
