@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { CommonModule } from './common/common.module';
 import { HealthController } from './common/health.controller';
 import { AuthModule } from './modules/auth/auth.module';
+import { PromotionsModule } from './modules/promotions/promotions.module';
 import { VenuesModule } from './modules/venues/venues.module';
 
 @Module({
@@ -22,6 +23,7 @@ import { VenuesModule } from './modules/venues/venues.module';
     CommonModule,
     AuthModule,
     VenuesModule,
+    PromotionsModule,
   ],
   controllers: [HealthController],
   providers: [
