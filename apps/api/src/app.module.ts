@@ -1,12 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { CommonModule } from './common/common.module';
 import { HealthController } from './common/health.controller';
 import { AuthModule } from './modules/auth/auth.module';
 import { AvailabilityModule } from './modules/availability/availability.module';
 import { BookingInfraModule } from './modules/bookings/booking-infra.module';
+import { BookingsModule } from './modules/bookings/bookings.module';
 import { PromotionsModule } from './modules/promotions/promotions.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
 import { VenuesModule } from './modules/venues/venues.module';
@@ -17,6 +19,7 @@ import { VenuesModule } from './modules/venues/venues.module';
       isGlobal: true,
       envFilePath: ['.env', '../../.env'],
     }),
+    ScheduleModule.forRoot(),
     ThrottlerModule.forRoot([
       {
         ttl: 60_000,
@@ -28,6 +31,7 @@ import { VenuesModule } from './modules/venues/venues.module';
     VenuesModule,
     PromotionsModule,
     BookingInfraModule,
+    BookingsModule,
     RealtimeModule,
     AvailabilityModule,
   ],
