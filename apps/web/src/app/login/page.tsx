@@ -177,6 +177,7 @@ export default function LoginPage() {
                   type="email"
                   autoComplete="email"
                   placeholder="player1@pickleslot.vn"
+                  className="pr-10"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -195,6 +196,7 @@ export default function LoginPage() {
                   type="password"
                   autoComplete="current-password"
                   placeholder="Nhập mật khẩu của bạn"
+                  className="pr-10"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required

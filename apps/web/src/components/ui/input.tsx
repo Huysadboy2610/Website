@@ -43,7 +43,10 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           {...props}
         />
         {error ? (
-          <p id={errorId} className="text-xs font-medium text-destructive">
+          <p
+            id={errorId}
+            className="text-xs font-medium text-[#B91C1C] dark:text-[#FCA5A5]"
+          >
             {error}
           </p>
         ) : hint ? (

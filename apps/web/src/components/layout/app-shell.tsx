@@ -316,7 +316,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         type="button"
                         role="menuitem"
                         onClick={() => void handleLogout()}
-                        className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold text-destructive transition-colors hover:bg-destructive/10"
+                        className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold text-[#B91C1C] transition-colors hover:bg-destructive/10 dark:text-[#FCA5A5]"
                       >
                         <SignOut size={18} weight="bold" />
                         <span>Đăng xuất</span>
