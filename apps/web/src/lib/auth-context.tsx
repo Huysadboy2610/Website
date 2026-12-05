@@ -1,43 +1,23 @@
 'use client';
 
 import * as React from 'react';
-import { UserRole } from '@pickleslot/shared';
 import {
   apiFetch,
   clearAccessToken,
   refreshAccessToken,
   setAccessToken,
 } from './api-client';
+import {
+  fetchCurrentUser,
+  type AuthSessionResponse,
+  type AuthUser,
+  type LoginCredentials,
+  type RegisterCredentials,
+} from './auth-api';
 import { disconnectRealtimeSocket } from './socket-client';
 
-export interface AuthUser {
-  id: string;
-  email: string;
-  fullName: string;
-  phone: string | null;
-  role: UserRole;
-  isActive: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface LoginCredentials {
-  email: string;
-  password: string;
-}
-
-export interface RegisterCredentials {
-  email: string;
-  password: string;
-  fullName: string;
-  phone?: string;
-  role: UserRole.CUSTOMER | UserRole.OWNER;
-}
-
-interface AuthSessionResponse {
-  accessToken: string;
-  user: AuthUser;
-}
+export type { AuthUser, LoginCredentials, RegisterCredentials } from './auth-api';
+export { fetchCurrentUser } from './auth-api';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -56,7 +36,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = React.useCallback(async (): Promise<AuthUser | null> => {
     try {
-      const me = await apiFetch<AuthUser>('/api/auth/me');
+      const me = await fetchCurrentUser();
       setUser(me);
       return me;
     } catch {
@@ -79,7 +59,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(null);
           return;
         }
-        const me = await apiFetch<AuthUser>('/api/auth/me');
+        const me = await fetchCurrentUser();
         if (active) {
           setUser(me);
         }
