@@ -106,7 +106,7 @@ function getNavItems(role?: UserRole): NavItem[] {
       matchExact: true,
     },
     {
-      href: '/bookings',
+      href: '/my-bookings',
       label: 'Đặt chỗ của tôi',
       shortLabel: 'Đặt chỗ',
       icon: CalendarCheck,

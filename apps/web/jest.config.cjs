@@ -1,3 +1,5 @@
+const tsConfig = require('./tsconfig.json');
+
 module.exports = {
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json'],
   rootDir: 'src',
@@ -6,7 +8,10 @@ module.exports = {
     '^.+\\.(t|j)sx?$': [
       'ts-jest',
       {
-        tsconfig: '<rootDir>/../tsconfig.json',
+        tsconfig: {
+          ...tsConfig.compilerOptions,
+          jsx: 'react-jsx',
+        },
       },
     ],
   },
