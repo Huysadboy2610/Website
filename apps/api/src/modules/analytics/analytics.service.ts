@@ -17,6 +17,7 @@ import { parseTimeToMinutes } from '../venues/pricing-calculator';
 
 const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_ANALYTICS_RANGE_DAYS = 366;
 const DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -142,6 +143,11 @@ function resolveDateRange(query: AnalyticsDateQuery): ResolvedDateRange {
 
   if (fromUtcMs > toUtcMs) {
     throw new BadRequestException('from date must be less than or equal to to date');
+  }
+
+  const inclusiveDays = Math.round((toUtcMs - fromUtcMs) / DAY_MS) + 1;
+  if (inclusiveDays > MAX_ANALYTICS_RANGE_DAYS) {
+    throw new BadRequestException('DATE_RANGE_TOO_LARGE');
   }
 
   const dates: string[] = [];
