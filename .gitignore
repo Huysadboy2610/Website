@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# SDD scratch & worktrees
+.superpowers/
+.worktrees/
+
+# Logs & coverage
+*.log
+coverage/
+.turbo/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
