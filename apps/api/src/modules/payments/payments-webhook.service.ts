@@ -366,9 +366,10 @@ export class PaymentsWebhookService {
             return { kind: 'idempotent' };
           }
 
-          // 2. Lookup payment transaction by paymentCode
+          // 2. Lookup payment transaction ID & bookingId by paymentCode (status is read only after FOR UPDATE)
           const paymentTx = await tx.paymentTransaction.findUnique({
             where: { paymentCode: payload.paymentCode },
+            select: { id: true, bookingId: true },
           });
 
           if (!paymentTx) {
@@ -401,6 +402,28 @@ export class PaymentsWebhookService {
               message: `Booking not found for paymentCode ${payload.paymentCode}`,
             };
           }
+
+          // 4. Row-level lock on payment_transactions (strict bookings -> payment_transactions lock order)
+          const lockedPaymentRows = await tx.$queryRaw<LockedPaymentRow[]>`
+            SELECT id, status
+            FROM payment_transactions
+            WHERE id = ${paymentTx.id}::uuid
+            FOR UPDATE
+          `;
+
+          const lockedPayment = lockedPaymentRows[0];
+          if (!lockedPayment) {
+            await tx.webhookEvent.update({
+              where: { id: eventRowId },
+              data: { resultStatus: 'PAYMENT_NOT_FOUND' },
+            });
+            return {
+              kind: 'not_found',
+              message: `Payment transaction not found for paymentCode ${payload.paymentCode}`,
+            };
+          }
+
+          const currentPaymentStatus = lockedPayment.status;
 
           const venue = await tx.venue.findUnique({
             where: { id: booking.venue_id },
@@ -436,7 +459,7 @@ export class PaymentsWebhookService {
                 kind: 'processed',
                 resultStatus: 'IGNORED_ALREADY_CONFIRMED',
                 bookingStatus: BookingStatus.CONFIRMED,
-                paymentStatus: paymentTx.status as unknown as PaymentStatus,
+                paymentStatus: currentPaymentStatus as unknown as PaymentStatus,
               };
             }
 
@@ -517,25 +540,51 @@ export class PaymentsWebhookService {
               };
             }
 
-            await tx.paymentTransaction.update({
-              where: { id: paymentTx.id },
-              data: {
-                status: PrismaPaymentStatus.LATE_PAYMENT_NEEDS_REFUND,
-                paidAt: now,
-                rawPayload: payload as unknown as Prisma.InputJsonValue,
-              },
-            });
+            if (
+              currentPaymentStatus === PrismaPaymentStatus.PENDING ||
+              currentPaymentStatus === PrismaPaymentStatus.FAILED
+            ) {
+              await tx.paymentTransaction.update({
+                where: { id: lockedPayment.id },
+                data: {
+                  status: PrismaPaymentStatus.LATE_PAYMENT_NEEDS_REFUND,
+                  paidAt: now,
+                  rawPayload: payload as unknown as Prisma.InputJsonValue,
+                },
+              });
+
+              await tx.webhookEvent.update({
+                where: { id: eventRowId },
+                data: { resultStatus: 'LATE_PAYMENT_NEEDS_REFUND' },
+              });
+
+              return {
+                kind: 'processed',
+                resultStatus: 'LATE_PAYMENT_NEEDS_REFUND',
+                bookingStatus: finalBookingStatus as unknown as BookingStatus,
+                paymentStatus: PaymentStatus.LATE_PAYMENT_NEEDS_REFUND,
+                postCommit,
+              };
+            }
+
+            const ignoredResultStatus =
+              currentPaymentStatus === PrismaPaymentStatus.REFUNDED
+                ? 'IGNORED_ALREADY_REFUNDED'
+                : currentPaymentStatus ===
+                    PrismaPaymentStatus.LATE_PAYMENT_NEEDS_REFUND
+                  ? 'IGNORED_ALREADY_LATE_PAYMENT'
+                  : 'IGNORED_TERMINAL_STATE';
 
             await tx.webhookEvent.update({
               where: { id: eventRowId },
-              data: { resultStatus: 'LATE_PAYMENT_NEEDS_REFUND' },
+              data: { resultStatus: ignoredResultStatus },
             });
 
             return {
               kind: 'processed',
-              resultStatus: 'LATE_PAYMENT_NEEDS_REFUND',
+              resultStatus: ignoredResultStatus,
               bookingStatus: finalBookingStatus as unknown as BookingStatus,
-              paymentStatus: PaymentStatus.LATE_PAYMENT_NEEDS_REFUND,
+              paymentStatus: currentPaymentStatus as unknown as PaymentStatus,
               postCommit,
             };
           }
@@ -599,7 +648,7 @@ export class PaymentsWebhookService {
             kind: 'processed',
             resultStatus: 'IGNORED_TERMINAL_STATE',
             bookingStatus: booking.status as unknown as BookingStatus,
-            paymentStatus: paymentTx.status as unknown as PaymentStatus,
+            paymentStatus: currentPaymentStatus as unknown as PaymentStatus,
           };
         },
         {
