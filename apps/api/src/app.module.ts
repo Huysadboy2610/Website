@@ -6,6 +6,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { CommonModule } from './common/common.module';
 import { HealthController } from './common/health.controller';
 import { AuthModule } from './modules/auth/auth.module';
+import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AvailabilityModule } from './modules/availability/availability.module';
 import { BookingInfraModule } from './modules/bookings/booking-infra.module';
 import { BookingsModule } from './modules/bookings/bookings.module';
@@ -36,6 +37,7 @@ import { VenuesModule } from './modules/venues/venues.module';
     PaymentsModule,
     RealtimeModule,
     AvailabilityModule,
+    AnalyticsModule,
   ],
   controllers: [HealthController],
   providers: [
