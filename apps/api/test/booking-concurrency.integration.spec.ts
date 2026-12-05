@@ -8,7 +8,11 @@ import {
   PromotionType,
   RedemptionStatus,
 } from '@prisma/client';
-import { BookingStatus as SharedBookingStatus, splitIntoThirtyMinBuckets } from '@pickleslot/shared';
+import {
+  BookingStatus as SharedBookingStatus,
+  splitIntoThirtyMinBuckets,
+  UserRole,
+} from '@pickleslot/shared';
 import Redis from 'ioredis';
 import { loadRootEnvIfNeeded } from '../src/common/env.config';
 import type { PrismaService } from '../src/common/prisma.service';
@@ -19,6 +23,8 @@ import { RedisSlotLockAdapter } from '../src/modules/bookings/adapters/redis-slo
 import { BookingEngineService } from '../src/modules/bookings/booking-engine.service';
 import { BookingExpirationWorker } from '../src/modules/bookings/booking-expiration.worker';
 import { BookingSweeperCron } from '../src/modules/bookings/booking-sweeper.cron';
+import type { ExpirationSchedulerPort } from '../src/modules/bookings/ports/expiration-scheduler.port';
+import type { SlotLockPort } from '../src/modules/bookings/ports/slot-lock.port';
 import { PromotionsService } from '../src/modules/promotions/promotions.service';
 import { InMemoryRealtimeAdapter } from '../src/modules/realtime/adapters/in-memory-realtime.adapter';
 
@@ -90,8 +96,8 @@ describe('BookingEngineService concurrency & invariants (integration)', () => {
   }
 
   function createEngine(options?: {
-    slotLock?: RedisSlotLockAdapter | InMemorySlotLockAdapter;
-    expiration?: NoopExpirationAdapter;
+    slotLock?: SlotLockPort;
+    expiration?: ExpirationSchedulerPort;
     realtime?: InMemoryRealtimeAdapter;
   }) {
     const expiration = options?.expiration ?? new NoopExpirationAdapter();
@@ -106,7 +112,12 @@ describe('BookingEngineService concurrency & invariants (integration)', () => {
       realtime,
     );
 
-    return { engine, slotLock, expiration, realtime };
+    return {
+      engine,
+      slotLock,
+      expiration: expiration as NoopExpirationAdapter,
+      realtime,
+    };
   }
 
   beforeAll(async () => {
@@ -609,6 +620,102 @@ describe('BookingEngineService concurrency & invariants (integration)', () => {
       sweeperA.onModuleDestroy();
       sweeperB.onModuleDestroy();
       await worker.onModuleDestroy();
+    }
+  });
+
+  it('Resilience: holdSlot() & cancelBooking() still return committed results and broadcast realtime even when slotLock.release() and BullMQ scheduler throw', async () => {
+    const failingReleaseLock: SlotLockPort = {
+      acquire: async (courtId, buckets) => ({
+        courtId,
+        keys: buckets.map((b) => `lock:court:${courtId}:${b}`),
+        token: randomUUID(),
+      }),
+      release: async () => {
+        throw new Error('Transient Redis ECONNRESET during release');
+      },
+    };
+
+    const failingScheduler: ExpirationSchedulerPort = {
+      scheduleExpiration: async () => {
+        throw new Error('Transient BullMQ outage during scheduleExpiration');
+      },
+      cancelExpiration: async () => {
+        throw new Error('Transient BullMQ outage during cancelExpiration');
+      },
+    };
+
+    const realtime = new InMemoryRealtimeAdapter();
+    const { engine } = createEngine({
+      slotLock: failingReleaseLock,
+      expiration: failingScheduler,
+      realtime,
+    });
+
+    const courtId = courtIds[0];
+    const startTime = '2099-07-16T08:00:00+07:00';
+    const endTime = '2099-07-16T09:00:00+07:00';
+
+    try {
+      // 1. Committed holdSlot succeeds despite release() and scheduleExpiration() throwing
+      const booking = await engine.holdSlot({
+        customerId: customer1Id,
+        courtId,
+        startTime,
+        endTime,
+      });
+      createdBookingIds.push(booking.id);
+
+      expect(booking.status).toBe(BookingStatus.PENDING_PAYMENT);
+      expect(realtime.getEvents()).toHaveLength(1);
+      expect(realtime.getEvents()[0]).toMatchObject({
+        bookingId: booking.id,
+        status: SharedBookingStatus.PENDING_PAYMENT,
+      });
+
+      // 2. Overlapping holdSlot preserves 409 SLOT_ALREADY_TAKEN even when slotLock.release() throws
+      let conflictError: unknown;
+      try {
+        await engine.holdSlot({
+          customerId: customer1Id,
+          courtId,
+          startTime,
+          endTime,
+        });
+      } catch (err) {
+        conflictError = err;
+      }
+
+      expect(conflictError).toBeInstanceOf(ConflictException);
+      expect((conflictError as ConflictException).getStatus()).toBe(409);
+      expect(getErrorCode(conflictError)).toBe('SLOT_ALREADY_TAKEN');
+
+      // 3. Committed cancelBooking succeeds and broadcasts CANCELLED even when cancelExpiration() throws
+      const cancelled = await engine.cancelBooking(booking.id, {
+        id: customer1Id,
+        email: 'player1@pickleslot.vn',
+        role: UserRole.CUSTOMER,
+      });
+
+      expect(cancelled.status).toBe(BookingStatus.CANCELLED);
+      expect(realtime.getEvents()).toHaveLength(2);
+      expect(realtime.getEvents()[1]).toMatchObject({
+        bookingId: booking.id,
+        status: SharedBookingStatus.CANCELLED,
+      });
+    } finally {
+      const orphans = await prisma.booking.findMany({
+        where: {
+          courtId,
+          startTime: new Date(startTime),
+          endTime: new Date(endTime),
+        },
+        select: { id: true },
+      });
+      for (const orphan of orphans) {
+        if (!createdBookingIds.includes(orphan.id)) {
+          createdBookingIds.push(orphan.id);
+        }
+      }
     }
   });
 });

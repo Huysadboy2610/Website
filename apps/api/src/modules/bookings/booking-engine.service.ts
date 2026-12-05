@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -236,6 +237,8 @@ function isUniqueConstraintError(error: unknown): {
 
 @Injectable()
 export class BookingEngineService {
+  private readonly logger = new Logger(BookingEngineService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly promotionsService: PromotionsService,
@@ -521,27 +524,45 @@ export class BookingEngineService {
         }
       }
     } finally {
-      await this.slotLock.release(lockHandle);
+      try {
+        await this.slotLock.release(lockHandle);
+      } catch (releaseErr) {
+        this.logger.warn(
+          `Failed to release Redis slot lock for court ${court.id} (will auto-expire in ${SLOT_LOCK_TTL_MS}ms): ${releaseErr instanceof Error ? releaseErr.message : String(releaseErr)}`,
+        );
+      }
     }
 
     // 6. Post-Commit (AFTER DB commit & Redis lock released)
     if (!isIdempotentReplay) {
       if (createdBooking.status === PrismaBookingStatus.PENDING_PAYMENT) {
-        await this.expirationScheduler.scheduleExpiration(
-          createdBooking.id,
-          createdBooking.expiresAt,
-        );
+        try {
+          await this.expirationScheduler.scheduleExpiration(
+            createdBooking.id,
+            createdBooking.expiresAt,
+          );
+        } catch (scheduleErr) {
+          this.logger.error(
+            `Failed to schedule BullMQ expiration for booking ${createdBooking.id} (BookingSweeperCron safety net will expire it): ${scheduleErr instanceof Error ? scheduleErr.message : String(scheduleErr)}`,
+          );
+        }
       }
 
-      this.realtimeBroadcaster.broadcastCourtSlotUpdated({
-        venueId: createdBooking.venueId,
-        courtId: createdBooking.courtId,
-        date: localDateStr,
-        bookingId: createdBooking.id,
-        status: createdBooking.status as unknown as BookingStatus,
-        startTime: createdBooking.startTime.toISOString(),
-        endTime: createdBooking.endTime.toISOString(),
-      });
+      try {
+        this.realtimeBroadcaster.broadcastCourtSlotUpdated({
+          venueId: createdBooking.venueId,
+          courtId: createdBooking.courtId,
+          date: localDateStr,
+          bookingId: createdBooking.id,
+          status: createdBooking.status as unknown as BookingStatus,
+          startTime: createdBooking.startTime.toISOString(),
+          endTime: createdBooking.endTime.toISOString(),
+        });
+      } catch (broadcastErr) {
+        this.logger.warn(
+          `Failed to broadcast realtime update for booking ${createdBooking.id}: ${broadcastErr instanceof Error ? broadcastErr.message : String(broadcastErr)}`,
+        );
+      }
     }
 
     return createdBooking;
@@ -676,22 +697,34 @@ export class BookingEngineService {
     );
 
     // Post-commit side effects
-    await this.expirationScheduler.cancelExpiration(cancelledBooking.id);
+    try {
+      await this.expirationScheduler.cancelExpiration(cancelledBooking.id);
+    } catch (cancelJobErr) {
+      this.logger.warn(
+        `Failed to cancel BullMQ expiration job for booking ${cancelledBooking.id} (expireBooking is idempotent): ${cancelJobErr instanceof Error ? cancelJobErr.message : String(cancelJobErr)}`,
+      );
+    }
 
     const localDateStr = toVenueLocalParts(
       cancelledBooking.startTime,
       cancelledBooking.venue.timezone,
     ).dateStr;
 
-    this.realtimeBroadcaster.broadcastCourtSlotUpdated({
-      venueId: cancelledBooking.venueId,
-      courtId: cancelledBooking.courtId,
-      date: localDateStr,
-      bookingId: cancelledBooking.id,
-      status: BookingStatus.CANCELLED,
-      startTime: cancelledBooking.startTime.toISOString(),
-      endTime: cancelledBooking.endTime.toISOString(),
-    });
+    try {
+      this.realtimeBroadcaster.broadcastCourtSlotUpdated({
+        venueId: cancelledBooking.venueId,
+        courtId: cancelledBooking.courtId,
+        date: localDateStr,
+        bookingId: cancelledBooking.id,
+        status: BookingStatus.CANCELLED,
+        startTime: cancelledBooking.startTime.toISOString(),
+        endTime: cancelledBooking.endTime.toISOString(),
+      });
+    } catch (broadcastErr) {
+      this.logger.warn(
+        `Failed to broadcast realtime cancellation for booking ${cancelledBooking.id}: ${broadcastErr instanceof Error ? broadcastErr.message : String(broadcastErr)}`,
+      );
+    }
 
     return cancelledBooking;
   }
@@ -755,15 +788,21 @@ export class BookingEngineService {
       expiredInfo.timezone,
     ).dateStr;
 
-    this.realtimeBroadcaster.broadcastCourtSlotUpdated({
-      venueId: expiredInfo.venue_id,
-      courtId: expiredInfo.court_id,
-      date: localDateStr,
-      bookingId: expiredInfo.id,
-      status: BookingStatus.EXPIRED,
-      startTime: expiredInfo.start_time.toISOString(),
-      endTime: expiredInfo.end_time.toISOString(),
-    });
+    try {
+      this.realtimeBroadcaster.broadcastCourtSlotUpdated({
+        venueId: expiredInfo.venue_id,
+        courtId: expiredInfo.court_id,
+        date: localDateStr,
+        bookingId: expiredInfo.id,
+        status: BookingStatus.EXPIRED,
+        startTime: expiredInfo.start_time.toISOString(),
+        endTime: expiredInfo.end_time.toISOString(),
+      });
+    } catch (broadcastErr) {
+      this.logger.warn(
+        `Failed to broadcast realtime expiration for booking ${expiredInfo.id}: ${broadcastErr instanceof Error ? broadcastErr.message : String(broadcastErr)}`,
+      );
+    }
 
     return true;
   }
