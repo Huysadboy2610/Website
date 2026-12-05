@@ -577,6 +577,14 @@ describe('AnalyticsModule (e2e)', () => {
           .set('Authorization', `Bearer ${token}`)
           .query({ from: '2099-07-15', to: '2099-07-10' })
           .expect(400);
+
+        const tooLargeRes = await request(app.getHttpServer())
+          .get(endpoint)
+          .set('Authorization', `Bearer ${token}`)
+          .query({ from: '2025-01-01', to: '2027-01-01' })
+          .expect(400);
+
+        expect(JSON.stringify(tooLargeRes.body)).toContain('DATE_RANGE_TOO_LARGE');
       }
     });
   });
