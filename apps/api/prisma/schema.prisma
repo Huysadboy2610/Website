@@ -1,0 +1,298 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  OWNER
+  ADMIN
+}
+
+enum VenueStatus {
+  PENDING_APPROVAL
+  APPROVED
+  SUSPENDED
+}
+
+enum SurfaceType {
+  INDOOR
+  OUTDOOR
+  COVERED
+}
+
+enum DayType {
+  WEEKDAY
+  WEEKEND
+}
+
+enum BlockReason {
+  MAINTENANCE
+  WALK_IN
+  TOURNAMENT
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  EXPIRED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  LATE_PAYMENT_NEEDS_REFUND
+  REFUNDED
+}
+
+enum PromotionType {
+  AUTO_CAMPAIGN
+  VOUCHER_CODE
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED_VND
+}
+
+enum RedemptionStatus {
+  RESERVED
+  CONSUMED
+  RELEASED
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  fullName     String   @map("full_name")
+  phone        String?
+  role         UserRole @default(CUSTOMER)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  refreshTokens        RefreshToken[]
+  ownedVenues          Venue[]               @relation("VenueOwner")
+  createdCourtBlocks   CourtBlock[]          @relation("CourtBlockCreator")
+  bookings             Booking[]             @relation("CustomerBookings")
+  createdPromotions    Promotion[]           @relation("PromotionCreator")
+  promotionRedemptions PromotionRedemption[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Venue {
+  id          String      @id @default(uuid()) @db.Uuid
+  ownerId     String      @map("owner_id") @db.Uuid
+  name        String
+  slug        String      @unique
+  address     String
+  district    String
+  city        String
+  description String?
+  openTime    String      @map("open_time") @db.VarChar(5)
+  closeTime   String      @map("close_time") @db.VarChar(5)
+  timezone    String      @default("Asia/Ho_Chi_Minh")
+  status      VenueStatus @default(PENDING_APPROVAL)
+  holdMinutes Int         @default(10) @map("hold_minutes")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  owner        User          @relation("VenueOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  courts       Court[]
+  pricingRules PricingRule[]
+  bookings     Booking[]
+  promotions   Promotion[]
+
+  @@index([ownerId])
+  @@index([status])
+  @@map("venues")
+}
+
+model Court {
+  id           String      @id @default(uuid()) @db.Uuid
+  venueId      String      @map("venue_id") @db.Uuid
+  name         String
+  surfaceType  SurfaceType @map("surface_type")
+  isActive     Boolean     @default(true) @map("is_active")
+  displayOrder Int         @default(0) @map("display_order")
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  venue        Venue         @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  pricingRules PricingRule[]
+  courtBlocks  CourtBlock[]
+  bookings     Booking[]
+
+  @@index([venueId])
+  @@map("courts")
+}
+
+model PricingRule {
+  id              String   @id @default(uuid()) @db.Uuid
+  venueId         String   @map("venue_id") @db.Uuid
+  courtId         String?  @map("court_id") @db.Uuid
+  dayType         DayType  @map("day_type")
+  startTime       String   @map("start_time") @db.VarChar(5)
+  endTime         String   @map("end_time") @db.VarChar(5)
+  pricePerHourVnd Int      @map("price_per_hour_vnd")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  venue Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  court Court? @relation(fields: [courtId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, courtId, dayType])
+  @@map("pricing_rules")
+}
+
+model CourtBlock {
+  id        String      @id @default(uuid()) @db.Uuid
+  courtId   String      @map("court_id") @db.Uuid
+  createdBy String      @map("created_by") @db.Uuid
+  reason    BlockReason
+  note      String?
+  startTime DateTime    @map("start_time") @db.Timestamptz
+  endTime   DateTime    @map("end_time") @db.Timestamptz
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  court   Court @relation(fields: [courtId], references: [id], onDelete: Cascade)
+  creator User  @relation("CourtBlockCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([courtId])
+  @@map("court_blocks")
+}
+
+model Booking {
+  id                 String        @id @default(uuid()) @db.Uuid
+  code               String        @unique
+  courtId            String        @map("court_id") @db.Uuid
+  venueId            String        @map("venue_id") @db.Uuid
+  customerId         String        @map("customer_id") @db.Uuid
+  startTime          DateTime      @map("start_time") @db.Timestamptz
+  endTime            DateTime      @map("end_time") @db.Timestamptz
+  subtotalPriceVnd   Int           @map("subtotal_price_vnd")
+  discountAmountVnd  Int           @default(0) @map("discount_amount_vnd")
+  totalPriceVnd      Int           @map("total_price_vnd")
+  appliedPromotionId String?       @map("applied_promotion_id") @db.Uuid
+  priceBreakdown     Json          @map("price_breakdown")
+  status             BookingStatus @default(PENDING_PAYMENT)
+  expiresAt          DateTime      @map("expires_at") @db.Timestamptz
+  confirmedAt        DateTime?     @map("confirmed_at") @db.Timestamptz
+  cancelledAt        DateTime?     @map("cancelled_at") @db.Timestamptz
+  cancelReason       String?       @map("cancel_reason")
+  idempotencyKey     String?       @map("idempotency_key")
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  court               Court                @relation(fields: [courtId], references: [id], onDelete: Restrict)
+  venue               Venue                @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  customer            User                 @relation("CustomerBookings", fields: [customerId], references: [id], onDelete: Restrict)
+  appliedPromotion    Promotion?           @relation(fields: [appliedPromotionId], references: [id], onDelete: SetNull)
+  promotionRedemption PromotionRedemption?
+  paymentTransaction  PaymentTransaction?
+
+  @@unique([customerId, idempotencyKey])
+  @@index([venueId, startTime])
+  @@index([customerId, createdAt])
+  @@index([status, expiresAt])
+  @@map("bookings")
+}
+
+model Promotion {
+  id                  String        @id @default(uuid()) @db.Uuid
+  venueId             String?       @map("venue_id") @db.Uuid
+  createdBy           String        @map("created_by") @db.Uuid
+  type                PromotionType
+  code                String?
+  name                String
+  description         String?
+  discountType        DiscountType  @map("discount_type")
+  discountValue       Int           @map("discount_value")
+  maxDiscountVnd      Int?          @map("max_discount_vnd")
+  minBookingAmountVnd Int           @default(0) @map("min_booking_amount_vnd")
+  maxUses             Int?          @map("max_uses")
+  usedCount           Int           @default(0) @map("used_count")
+  perUserLimit        Int           @default(1) @map("per_user_limit")
+  startsAt            DateTime      @map("starts_at") @db.Timestamptz
+  endsAt              DateTime      @map("ends_at") @db.Timestamptz
+  isActive            Boolean       @default(true) @map("is_active")
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  venue       Venue?                @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  creator     User                  @relation("PromotionCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  bookings    Booking[]
+  redemptions PromotionRedemption[]
+
+  @@index([venueId, isActive, startsAt, endsAt])
+  @@map("promotions")
+}
+
+model PromotionRedemption {
+  id                String           @id @default(uuid()) @db.Uuid
+  promotionId       String           @map("promotion_id") @db.Uuid
+  bookingId         String           @unique @map("booking_id") @db.Uuid
+  customerId        String           @map("customer_id") @db.Uuid
+  discountAmountVnd Int              @map("discount_amount_vnd")
+  status            RedemptionStatus @default(RESERVED)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  releasedAt        DateTime?        @map("released_at") @db.Timestamptz
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+  booking   Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer  User      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@map("promotion_redemptions")
+}
+
+model PaymentTransaction {
+  id          String        @id @default(uuid()) @db.Uuid
+  bookingId   String        @unique @map("booking_id") @db.Uuid
+  paymentCode String        @unique @map("payment_code")
+  amountVnd   Int           @map("amount_vnd")
+  provider    String        @default("MOCK_VIETQR")
+  status      PaymentStatus @default(PENDING)
+  paidAt      DateTime?     @map("paid_at") @db.Timestamptz
+  refundedAt  DateTime?     @map("refunded_at") @db.Timestamptz
+  rawPayload  Json?         @map("raw_payload")
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@map("payment_transactions")
+}
+
+model WebhookEvent {
+  id              String   @id @default(uuid()) @db.Uuid
+  provider        String
+  providerEventId String   @unique @map("provider_event_id")
+  signature       String
+  payload         Json
+  processedAt     DateTime @default(now()) @map("processed_at") @db.Timestamptz
+  resultStatus    String   @map("result_status")
+
+  @@map("webhook_events")
+}
