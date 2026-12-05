@@ -338,6 +338,60 @@ describe('VenuesModule (e2e)', () => {
         .expect(403);
     });
 
+    it('keeps APPROVED status when updating non-hour fields, and reverts to PENDING_APPROVAL when widening or narrowing operating hours breaks pricing coverage', async () => {
+      // Updating non-hour field keeps APPROVED
+      const metadataRes = await request(app.getHttpServer())
+        .patch(`/api/owner/venues/${venueId}`)
+        .set('Authorization', `Bearer ${owner1Token}`)
+        .send({ description: 'Updated description while approved' })
+        .expect(200);
+      expect(metadataRes.body.status).toBe(VenueStatus.APPROVED);
+
+      // Widening hours (06:00-22:00 -> 05:00-23:00) breaks full coverage -> reverts to PENDING_APPROVAL
+      const widenRes = await request(app.getHttpServer())
+        .patch(`/api/owner/venues/${venueId}`)
+        .set('Authorization', `Bearer ${owner1Token}`)
+        .send({ openTime: '05:00', closeTime: '23:00' })
+        .expect(200);
+      expect(widenRes.body.status).toBe(VenueStatus.PENDING_APPROVAL);
+
+      await request(app.getHttpServer()).get(`/api/venues/${venueSlug}`).expect(404);
+
+      // Restore 06:00-22:00 and re-approve so we can test narrowing hours too
+      await request(app.getHttpServer())
+        .patch(`/api/owner/venues/${venueId}`)
+        .set('Authorization', `Bearer ${owner1Token}`)
+        .send({ openTime: '06:00', closeTime: '22:00' })
+        .expect(200);
+
+      await request(app.getHttpServer())
+        .patch(`/api/admin/venues/${venueId}/status`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ status: VenueStatus.APPROVED })
+        .expect(200);
+
+      // Narrowing hours (06:00-22:00 -> 07:00-21:00) leaves existing rules out-of-bounds -> reverts to PENDING_APPROVAL
+      const narrowRes = await request(app.getHttpServer())
+        .patch(`/api/owner/venues/${venueId}`)
+        .set('Authorization', `Bearer ${owner1Token}`)
+        .send({ openTime: '07:00', closeTime: '21:00' })
+        .expect(200);
+      expect(narrowRes.body.status).toBe(VenueStatus.PENDING_APPROVAL);
+
+      // Restore 06:00-22:00 and re-approve for subsequent tests
+      await request(app.getHttpServer())
+        .patch(`/api/owner/venues/${venueId}`)
+        .set('Authorization', `Bearer ${owner1Token}`)
+        .send({ openTime: '06:00', closeTime: '22:00' })
+        .expect(200);
+
+      await request(app.getHttpServer())
+        .patch(`/api/admin/venues/${venueId}/status`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ status: VenueStatus.APPROVED })
+        .expect(200);
+    });
+
     it('returns 409 Conflict when creating a CourtBlock overlapping an active booking, allows non-overlapping block, and supports list/delete', async () => {
       confirmedBookingId = randomUUID();
       await prisma.booking.create({

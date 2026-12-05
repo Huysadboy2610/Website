@@ -441,6 +441,8 @@ export class VenuesService {
       input.closeTime !== undefined
         ? requireNonEmptyString(input, 'closeTime', 5)
         : venue.closeTime;
+    const hoursChanged =
+      nextOpenTime !== venue.openTime || nextCloseTime !== venue.closeTime;
 
     if (input.openTime !== undefined || input.closeTime !== undefined) {
       const openMin = parseTimeToMinutes(nextOpenTime);
@@ -456,9 +458,32 @@ export class VenuesService {
       throw new BadRequestException('At least one updatable field must be provided');
     }
 
-    return this.prisma.venue.update({
-      where: { id: venueId },
-      data,
+    return this.prisma.$transaction(async (tx) => {
+      if (hoursChanged && venue.status === PrismaVenueStatus.APPROVED) {
+        const defaultRules = await tx.pricingRule.findMany({
+          where: { venueId, courtId: null },
+          select: {
+            courtId: true,
+            dayType: true,
+            startTime: true,
+            endTime: true,
+            pricePerHourVnd: true,
+          },
+        });
+
+        const hasFullCoverage =
+          hasFullDayCoverage(nextOpenTime, nextCloseTime, defaultRules, DayType.WEEKDAY) &&
+          hasFullDayCoverage(nextOpenTime, nextCloseTime, defaultRules, DayType.WEEKEND);
+
+        if (!hasFullCoverage) {
+          data.status = PrismaVenueStatus.PENDING_APPROVAL;
+        }
+      }
+
+      return tx.venue.update({
+        where: { id: venueId },
+        data,
+      });
     });
   }
 
