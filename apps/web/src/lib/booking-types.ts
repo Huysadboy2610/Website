@@ -250,3 +250,232 @@ export function generateIdempotencyKey(): string {
   }
   return `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
+
+export type BookingStatusValue =
+  | 'PENDING_PAYMENT'
+  | 'CONFIRMED'
+  | 'EXPIRED'
+  | 'CANCELLED';
+
+export type PaymentStatusValue =
+  | 'PENDING'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'LATE_PAYMENT_NEEDS_REFUND'
+  | 'REFUNDED';
+
+export interface MockPaymentDetail {
+  id: string;
+  paymentCode: string;
+  amountVnd: number;
+  provider: string;
+  status: PaymentStatusValue;
+  paidAt: string | null;
+  refundedAt: string | null;
+  expiresAt: string;
+  now: string;
+  booking: {
+    id: string;
+    code: string;
+    status: BookingStatusValue;
+    startTime: string;
+    endTime: string;
+    subtotalPriceVnd: number;
+    discountAmountVnd: number;
+    totalPriceVnd: number;
+    expiresAt: string;
+    confirmedAt: string | null;
+    cancelledAt: string | null;
+    cancelReason: string | null;
+    priceBreakdown: unknown;
+  };
+  court: {
+    id: string;
+    name: string;
+    surfaceType: string;
+    venueId: string;
+  };
+  venue: {
+    id: string;
+    name: string;
+    slug: string;
+    address: string;
+    district: string;
+    city: string;
+    timezone: string;
+    holdMinutes: number;
+  };
+  promotion: {
+    id: string;
+    name: string;
+    code: string | null;
+    type: PromotionTypeValue;
+    discountType: DiscountTypeValue;
+    discountValue: number;
+    discountAmountVnd: number;
+    redemptionStatus: string | null;
+  } | null;
+}
+
+export type SimulateOutcomeValue = 'SUCCEEDED' | 'FAILED' | 'DUPLICATE_X3';
+
+export interface SimulateWebhookAttempt {
+  ok: true;
+  idempotent: boolean;
+  eventId: string;
+  resultStatus?: string;
+  bookingStatus?: BookingStatusValue;
+  paymentStatus?: PaymentStatusValue;
+}
+
+export interface SimulateDuplicateResponse {
+  eventId: string;
+  outcome: 'DUPLICATE_X3';
+  attempts: SimulateWebhookAttempt[];
+}
+
+export interface CustomerBookingRecord {
+  id: string;
+  code: string;
+  courtId: string;
+  venueId: string;
+  customerId: string;
+  startTime: string;
+  endTime: string;
+  subtotalPriceVnd: number;
+  discountAmountVnd: number;
+  totalPriceVnd: number;
+  appliedPromotionId: string | null;
+  priceBreakdown: unknown;
+  status: BookingStatusValue;
+  expiresAt: string;
+  confirmedAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  court: {
+    id: string;
+    name: string;
+    surfaceType: string;
+    venueId: string;
+  };
+  venue: {
+    id: string;
+    name: string;
+    slug: string;
+    address: string;
+    district: string;
+    city: string;
+    timezone: string;
+    ownerId: string;
+    openTime: string;
+    closeTime: string;
+    holdMinutes: number;
+  };
+  appliedPromotion: {
+    id: string;
+    name: string;
+    code: string | null;
+    type: PromotionTypeValue;
+    discountType: DiscountTypeValue;
+    discountValue: number;
+  } | null;
+  promotionRedemption: {
+    id: string;
+    promotionId: string;
+    bookingId: string;
+    customerId: string;
+    discountAmountVnd: number;
+    status: 'RESERVED' | 'CONSUMED' | 'RELEASED';
+  } | null;
+  paymentTransaction: {
+    id: string;
+    bookingId: string;
+    paymentCode: string;
+    amountVnd: number;
+    provider: string;
+    status: PaymentStatusValue;
+    paidAt: string | null;
+    refundedAt: string | null;
+  } | null;
+}
+
+const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+
+function formatMinutesHHMM(minutesFromMidnight: number): string {
+  const hrs = Math.floor(minutesFromMidnight / 60);
+  const mins = minutesFromMidnight % 60;
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
+export function formatBookingDateTimeRange(
+  startTimeIso: string,
+  endTimeIso: string,
+  timezone = 'Asia/Ho_Chi_Minh',
+): { dateLabel: string; timeRangeLabel: string } {
+  const startDate = new Date(startTimeIso);
+  const endDate = new Date(endTimeIso);
+
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+    return { dateLabel: '--/--/----', timeRangeLabel: '--:-- – --:--' };
+  }
+
+  const startLocal = toVenueLocalParts(startDate, timezone);
+  const endLocal = toVenueLocalParts(endDate, timezone);
+
+  const [year, month, day] = startLocal.dateStr.split('-');
+  const weekdayFormatter = new Intl.DateTimeFormat('vi-VN', {
+    timeZone: timezone,
+    weekday: 'short',
+  });
+  const weekdayText = weekdayFormatter.format(startDate);
+
+  const startHHMM = formatMinutesHHMM(startLocal.minutesFromMidnight);
+  const endHHMM =
+    endLocal.minutesFromMidnight === 0 && endLocal.dateStr !== startLocal.dateStr
+      ? '24:00'
+      : formatMinutesHHMM(endLocal.minutesFromMidnight);
+
+  return {
+    dateLabel: `${weekdayText}, ${day}/${month}/${year}`,
+    timeRangeLabel: `${startHHMM} – ${endHHMM}`,
+  };
+}
+
+export function canCancelConfirmedBooking(
+  startTimeIso: string,
+  nowMs = Date.now(),
+): boolean {
+  const startMs = Date.parse(startTimeIso);
+  if (!Number.isFinite(startMs) || !Number.isFinite(nowMs)) {
+    return false;
+  }
+  return startMs - nowMs >= TWO_HOURS_MS;
+}
+
+export function getSafeNextPath(
+  rawNext: string | null | undefined,
+): string | null {
+  if (!rawNext) {
+    return null;
+  }
+  const trimmed = rawNext.trim();
+  if (
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.startsWith('/\\') ||
+    /[\r\n]/.test(trimmed)
+  ) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed, 'http://localhost');
+    if (parsed.origin !== 'http://localhost') {
+      return null;
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}

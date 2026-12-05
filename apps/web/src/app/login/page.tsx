@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   EnvelopeSimple,
   Lightning,
@@ -25,9 +25,11 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/components/ui/toast';
 import { ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { getSafeNextPath } from '@/lib/booking-types';
 
 interface DemoAccount {
   label: string;
@@ -77,10 +79,27 @@ function resolvePostLoginRoute(role: UserRole): string {
   }
 }
 
-export default function LoginPage() {
+function resolveLoginRedirectTarget(
+  role: UserRole,
+  safeNext: string | null,
+): string {
+  if (
+    safeNext &&
+    !safeNext.startsWith('/login') &&
+    !safeNext.startsWith('/register')
+  ) {
+    return safeNext;
+  }
+  return resolvePostLoginRoute(role);
+}
+
+function LoginPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { login, user } = useAuth();
   const { pushToast } = useToast();
+
+  const safeNext = getSafeNextPath(searchParams.get('next'));
 
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
@@ -89,9 +108,9 @@ export default function LoginPage() {
 
   React.useEffect(() => {
     if (user) {
-      router.replace(resolvePostLoginRoute(user.role));
+      router.replace(resolveLoginRedirectTarget(user.role, safeNext));
     }
-  }, [user, router]);
+  }, [user, router, safeNext]);
 
   function handleQuickFill(account: DemoAccount): void {
     setEmail(account.email);
@@ -125,7 +144,7 @@ export default function LoginPage() {
         title: 'Đăng nhập thành công',
         description: `Chào mừng ${signedInUser.fullName} quay trở lại.`,
       });
-      router.push(resolvePostLoginRoute(signedInUser.role));
+      router.push(resolveLoginRedirectTarget(signedInUser.role, safeNext));
     } catch (error) {
       const message =
         error instanceof ApiError
@@ -284,5 +303,24 @@ export default function LoginPage() {
         </Card>
       </div>
     </AppShell>
+  );
+}
+
+function LoginPageFallback() {
+  return (
+    <AppShell>
+      <div className="mx-auto grid max-w-4xl gap-6 py-4 lg:grid-cols-12">
+        <Skeleton className="h-[420px] rounded-2xl lg:col-span-7" />
+        <Skeleton className="h-[320px] rounded-2xl lg:col-span-5" />
+      </div>
+    </AppShell>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <React.Suspense fallback={<LoginPageFallback />}>
+      <LoginPageContent />
+    </React.Suspense>
   );
 }
