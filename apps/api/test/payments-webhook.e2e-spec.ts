@@ -15,6 +15,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { loadRootEnvIfNeeded } from '../src/common/env.config';
 import { HttpExceptionFilter } from '../src/common/http-exception.filter';
+import { BookingEngineService } from '../src/modules/bookings/booking-engine.service';
 import { signWebhookPayload } from '../src/modules/payments/hmac-signer';
 
 loadRootEnvIfNeeded();
@@ -841,5 +842,182 @@ describe('PaymentsModule & HMAC Webhook Receiver (e2e)', () => {
       .post(`/api/admin/reconciliation/${txId}/refund`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(400);
+
+    // Sending a new-eventId SUCCEEDED webhook after Admin refund must NOT regress REFUNDED -> LATE_PAYMENT_NEEDS_REFUND
+    const postRefundEvtId = `evt-post-refund-${randomUUID()}`;
+    createdEventIds.push(postRefundEvtId);
+    const postRefundSigned = signRequest({
+      eventId: postRefundEvtId,
+      paymentCode: booking.paymentTransaction.paymentCode,
+      status: 'SUCCEEDED',
+      amountVnd: booking.totalPriceVnd,
+    });
+    const postRefundRes = await request(app.getHttpServer())
+      .post('/api/webhooks/mock-payment')
+      .set('Content-Type', 'application/json')
+      .set('X-Webhook-Signature', postRefundSigned.signature)
+      .set('X-Webhook-Timestamp', postRefundSigned.timestamp)
+      .send(postRefundSigned.raw)
+      .expect(200);
+
+    expect(postRefundRes.body.ok).toBe(true);
+    expect(postRefundRes.body.idempotent).toBe(false);
+    expect(postRefundRes.body.resultStatus).toBe('IGNORED_ALREADY_REFUNDED');
+    expect(postRefundRes.body.bookingStatus).toBe(BookingStatus.EXPIRED);
+    expect(postRefundRes.body.paymentStatus).toBe(PaymentStatus.REFUNDED);
+
+    const dbTxAfterPostRefund = await prisma.paymentTransaction.findUniqueOrThrow({
+      where: { id: txId },
+    });
+    expect(dbTxAfterPostRefund.status).toBe(PaymentStatus.REFUNDED);
+
+    const postRefundEvent = await prisma.webhookEvent.findUniqueOrThrow({
+      where: { providerEventId: postRefundEvtId },
+    });
+    expect(postRefundEvent.resultStatus).toBe('IGNORED_ALREADY_REFUNDED');
+  });
+
+  it('serializes concurrent expireBooking() vs SUCCEEDED webhook near expires_at and never returns stale PENDING paymentStatus', async () => {
+    const bookingEngine = app.get(BookingEngineService);
+
+    // Part A: Concurrent expireBooking(id) vs signed SUCCEEDED webhook at/past expires_at
+    const raceBooking = await createBooking({
+      token: player1Token,
+      courtId: owner1Court2Id,
+      startTime: '2099-09-12T13:00:00+07:00',
+      endTime: '2099-09-12T14:00:00+07:00',
+    });
+
+    await prisma.booking.update({
+      where: { id: raceBooking.id },
+      data: { expiresAt: new Date(Date.now() - 500) },
+    });
+
+    const raceEvtId = `evt-expire-race-${randomUUID()}`;
+    createdEventIds.push(raceEvtId);
+    const raceSigned = signRequest({
+      eventId: raceEvtId,
+      paymentCode: raceBooking.paymentTransaction.paymentCode,
+      status: 'SUCCEEDED',
+      amountVnd: raceBooking.totalPriceVnd,
+    });
+
+    const [expiredResult, webhookRes] = await Promise.all([
+      bookingEngine.expireBooking(raceBooking.id),
+      request(app.getHttpServer())
+        .post('/api/webhooks/mock-payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Webhook-Signature', raceSigned.signature)
+        .set('X-Webhook-Timestamp', raceSigned.timestamp)
+        .send(raceSigned.raw),
+    ]);
+
+    expect(typeof expiredResult).toBe('boolean');
+    expect(webhookRes.status).toBe(200);
+    expect(webhookRes.body.ok).toBe(true);
+    expect(webhookRes.body.bookingStatus).toBe(BookingStatus.EXPIRED);
+    expect(webhookRes.body.paymentStatus).toBe(
+      PaymentStatus.LATE_PAYMENT_NEEDS_REFUND,
+    );
+    expect(webhookRes.body.paymentStatus).not.toBe(PaymentStatus.PENDING);
+    expect(webhookRes.body.resultStatus).toBe('LATE_PAYMENT_NEEDS_REFUND');
+
+    const dbRaceBooking = await prisma.booking.findUniqueOrThrow({
+      where: { id: raceBooking.id },
+      include: { paymentTransaction: true },
+    });
+    expect(dbRaceBooking.status).toBe(BookingStatus.EXPIRED);
+    expect(dbRaceBooking.paymentTransaction?.status).toBe(
+      PaymentStatus.LATE_PAYMENT_NEEDS_REFUND,
+    );
+
+    // Second new-eventId SUCCEEDED while already LATE_PAYMENT_NEEDS_REFUND -> IGNORED_ALREADY_LATE_PAYMENT
+    const dupLateEvtId = `evt-dup-late-${randomUUID()}`;
+    createdEventIds.push(dupLateEvtId);
+    const dupLateSigned = signRequest({
+      eventId: dupLateEvtId,
+      paymentCode: raceBooking.paymentTransaction.paymentCode,
+      status: 'SUCCEEDED',
+      amountVnd: raceBooking.totalPriceVnd,
+    });
+    const dupLateRes = await request(app.getHttpServer())
+      .post('/api/webhooks/mock-payment')
+      .set('Content-Type', 'application/json')
+      .set('X-Webhook-Signature', dupLateSigned.signature)
+      .set('X-Webhook-Timestamp', dupLateSigned.timestamp)
+      .send(dupLateSigned.raw)
+      .expect(200);
+    expect(dupLateRes.body.resultStatus).toBe('IGNORED_ALREADY_LATE_PAYMENT');
+    expect(dupLateRes.body.paymentStatus).toBe(
+      PaymentStatus.LATE_PAYMENT_NEEDS_REFUND,
+    );
+
+    // Part B: Concurrent distinct-eventId SUCCEEDED vs FAILED on active PENDING_PAYMENT
+    const dualBooking = await createBooking({
+      token: player2Token,
+      courtId: owner1Court2Id,
+      startTime: '2099-09-12T15:00:00+07:00',
+      endTime: '2099-09-12T16:00:00+07:00',
+    });
+
+    const succEvtId = `evt-dual-ok-${randomUUID()}`;
+    const failEvtId = `evt-dual-fail-${randomUUID()}`;
+    createdEventIds.push(succEvtId, failEvtId);
+
+    const succSigned = signRequest({
+      eventId: succEvtId,
+      paymentCode: dualBooking.paymentTransaction.paymentCode,
+      status: 'SUCCEEDED',
+      amountVnd: dualBooking.totalPriceVnd,
+    });
+    const failSigned = signRequest({
+      eventId: failEvtId,
+      paymentCode: dualBooking.paymentTransaction.paymentCode,
+      status: 'FAILED',
+      amountVnd: dualBooking.totalPriceVnd,
+    });
+
+    const [succRes, failRes] = await Promise.all([
+      request(app.getHttpServer())
+        .post('/api/webhooks/mock-payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Webhook-Signature', succSigned.signature)
+        .set('X-Webhook-Timestamp', succSigned.timestamp)
+        .send(succSigned.raw),
+      request(app.getHttpServer())
+        .post('/api/webhooks/mock-payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Webhook-Signature', failSigned.signature)
+        .set('X-Webhook-Timestamp', failSigned.timestamp)
+        .send(failSigned.raw),
+    ]);
+
+    expect(succRes.status).toBe(200);
+    expect(failRes.status).toBe(200);
+    // Neither concurrent webhook may ever observe a stale PENDING paymentStatus
+    expect(succRes.body.paymentStatus).not.toBe(PaymentStatus.PENDING);
+    expect(failRes.body.paymentStatus).not.toBe(PaymentStatus.PENDING);
+
+    const dbDual = await prisma.booking.findUniqueOrThrow({
+      where: { id: dualBooking.id },
+      include: { paymentTransaction: true },
+    });
+
+    if (dbDual.status === BookingStatus.CONFIRMED) {
+      expect(dbDual.paymentTransaction?.status).toBe(PaymentStatus.SUCCEEDED);
+      expect(succRes.body.resultStatus).toBe('CONFIRMED');
+      expect(failRes.body.resultStatus).toBe('IGNORED_TERMINAL_STATE');
+      expect(failRes.body.paymentStatus).toBe(PaymentStatus.SUCCEEDED);
+    } else {
+      expect(dbDual.status).toBe(BookingStatus.CANCELLED);
+      expect(dbDual.paymentTransaction?.status).toBe(
+        PaymentStatus.LATE_PAYMENT_NEEDS_REFUND,
+      );
+      expect(failRes.body.resultStatus).toBe('CANCELLED_PAYMENT_FAILED');
+      expect(succRes.body.resultStatus).toBe('LATE_PAYMENT_NEEDS_REFUND');
+      expect(succRes.body.paymentStatus).toBe(
+        PaymentStatus.LATE_PAYMENT_NEEDS_REFUND,
+      );
+    }
   });
 });
