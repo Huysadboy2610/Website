@@ -5,7 +5,7 @@ import {
   HttpCode,
   HttpStatus,
   Post,
-  RawBodyRequest,
+  type RawBodyRequest,
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
