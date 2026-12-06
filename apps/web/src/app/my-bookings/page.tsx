@@ -21,7 +21,7 @@ import {
   X,
   XCircle,
 } from '@phosphor-icons/react';
-import { formatVnd } from '@pickleslot/shared';
+import { BookingStatus, formatVnd } from '@pickleslot/shared';
 import {
   CountdownTimer,
   computeRemainingSeconds,
@@ -52,7 +52,7 @@ const FILTER_TABS: Array<{ key: BookingFilterTab; label: string }> = [
   { key: 'HISTORY', label: 'Lịch sử' },
 ];
 
-function renderBookingStatusBadge(status: BookingStatusValue) {
+function renderBookingStatusBadge(status: BookingStatusValue | BookingStatus) {
   switch (status) {
     case 'CONFIRMED':
       return (
@@ -108,6 +108,31 @@ export default function MyBookingsPage() {
   const [cancelTarget, setCancelTarget] =
     React.useState<CustomerBookingRecord | null>(null);
   const [isCancelling, setIsCancelling] = React.useState(false);
+  const expiryRefreshTimersRef = React.useRef<
+    Set<ReturnType<typeof setTimeout>>
+  >(new Set());
+
+  React.useEffect(() => {
+    const timers = expiryRefreshTimersRef.current;
+    return () => {
+      timers.forEach((timerId) => clearTimeout(timerId));
+      timers.clear();
+    };
+  }, []);
+
+  const handleHoldExpired = React.useCallback(() => {
+    setNowMs(Date.now());
+    void queryClient.invalidateQueries({
+      queryKey: ['my-bookings'],
+    });
+    const followUpTimer = setTimeout(() => {
+      expiryRefreshTimersRef.current.delete(followUpTimer);
+      void queryClient.invalidateQueries({
+        queryKey: ['my-bookings'],
+      });
+    }, 1500);
+    expiryRefreshTimersRef.current.add(followUpTimer);
+  }, [queryClient]);
 
   React.useEffect(() => {
     const timer = setInterval(() => {
@@ -302,7 +327,7 @@ export default function MyBookingsPage() {
                       className={cn(
                         'inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-bold',
                         isActive
-                          ? 'bg-white/20 text-primary-foreground dark:bg-[#0B1220]/20'
+                          ? 'bg-white text-primary-hover dark:bg-[#0B1220] dark:text-primary'
                           : 'bg-muted text-foreground',
                       )}
                     >
@@ -381,6 +406,10 @@ export default function MyBookingsPage() {
                   const isHoldStillActive =
                     isPendingHold &&
                     computeRemainingSeconds(booking.expiresAt, nowMs) > 0;
+                  const displayedStatus =
+                    isPendingHold && !isHoldStillActive
+                      ? BookingStatus.EXPIRED
+                      : booking.status;
 
                   const isConfirmed = booking.status === 'CONFIRMED';
                   const canCancelConfirmed =
@@ -409,7 +438,7 @@ export default function MyBookingsPage() {
                               <span className="rounded-lg border border-border bg-muted px-2.5 py-0.5 font-mono text-xs font-bold text-foreground">
                                 {booking.code}
                               </span>
-                              {renderBookingStatusBadge(booking.status)}
+                              {renderBookingStatusBadge(displayedStatus)}
                               {isRefunded ? (
                                 <Badge variant="primary">
                                   <CheckCircle
@@ -471,12 +500,7 @@ export default function MyBookingsPage() {
                               <CountdownTimer
                                 expiresAt={booking.expiresAt}
                                 compact
-                                onExpired={() => {
-                                  setNowMs(Date.now());
-                                  void queryClient.invalidateQueries({
-                                    queryKey: ['my-bookings'],
-                                  });
-                                }}
+                                onExpired={handleHoldExpired}
                               />
                             ) : null}
                           </div>
