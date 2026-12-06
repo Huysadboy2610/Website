@@ -88,7 +88,7 @@ export function VoucherInput({
             type="text"
             value={draftCode}
             onChange={(event) => setDraftCode(event.target.value.toUpperCase())}
-            placeholder="Nhập mã ưu đãi (VD: PICKLE50K)"
+            placeholder="Nhập mã ưu đãi (VD: PICKLE50)"
             aria-label="Mã giảm giá"
             disabled={disabled || isApplying}
             className={cn(

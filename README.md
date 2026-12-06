@@ -33,7 +33,7 @@
    - **Tầng 2 (Safety Net):** **Cron Sweeper** chạy định kỳ mỗi phút với khóa phân tán **Redis `SET NX`** (leader election cho multi-instance), quét sạch mọi đơn quá hạn bị lỡ khi queue/worker restart. Cả hai tầng đều dùng `UPDATE ... WHERE status = 'PENDING_PAYMENT' AND expires_at <= NOW() RETURNING ...` để đảm bảo hoàn toàn idempotent.
 
 5. **Realtime Mobile-First Calendar & Multi-Role Experience**
-   - **Socket.IO + Redis Pub/Sub Adapter** phát sự kiện `court:slot_updated` theo từng room `venue:{venueId}:{date}`, giúp mọi thiết bị đang mở lịch sân cập nhật trạng thái `PENDING_PAYMENT` / `CONFIRMED` / `EXPIRED` / `CANCELLED` gần như tức thời.
+   - **Socket.IO + Redis Pub/Sub Adapter** phát sự kiện `court.slot.updated` theo từng room `venue:{venueId}:date:{YYYY-MM-DD}`, giúp mọi thiết bị đang mở lịch sân cập nhật trạng thái `PENDING_PAYMENT` / `CONFIRMED` / `EXPIRED` / `CANCELLED` gần như tức thời.
    - Giao diện tối ưu mobile (`BottomNav`, `BookingStickyBar`, `CourtGrid` chọn slot bằng 1 chạm, đồng hồ đếm ngược đồng bộ theo clock server) cùng đầy đủ cổng quản trị cho **Owner** (cụm sân, bảng giá theo khung giờ/ngày, khóa sân bảo trì, đơn đặt, khuyến mãi, biểu đồ doanh thu Recharts) và **Admin** (duyệt cụm sân, khuyến mãi toàn sàn, đối soát hoàn tiền trễ, quản lý người dùng).
 
 ---
@@ -50,7 +50,7 @@ flowchart LR
 
     subgraph API["NestJS 11 Modular Monolith (:4000)"]
         REST["REST API (/api/*)<br/>JWT + RBAC + Zod + Throttler"]
-        WS["Socket.IO Gateway<br/>(room: venue:id:date)"]
+        WS["Socket.IO Gateway<br/>(room: venue:{venueId}:date:{YYYY-MM-DD})"]
         Engine["BookingEngineService<br/>+ PromotionsService"]
         Webhook["PaymentsWebhookService<br/>(Raw-Body HMAC + Idempotency)"]
         Workers["BullMQ Worker<br/>+ Leader-Locked Cron Sweeper"]
@@ -62,7 +62,7 @@ flowchart LR
     end
 
     Player <-->|"HTTPS / REST + WS"| REST
-    Player <-->|"court:slot_updated"| WS
+    Player <-->|"court.slot.updated"| WS
     Owner <-->|"REST + Analytics"| REST
     Admin <-->|"REST + Reconciliation"| REST
 
@@ -119,7 +119,7 @@ sequenceDiagram
 
     API->>Redis: EVAL token-verified release Lua (token A)
     API->>Redis: BullMQ add delayed expiration job (at expiresAt)
-    API->>WS: Emit court:slot_updated (status: PENDING_PAYMENT)
+    API->>WS: Emit court.slot.updated (room: venue:{venueId}:date:{YYYY-MM-DD}, status: PENDING_PAYMENT)
     WS-->>P2: Realtime UI updates slot to "Đang giữ chỗ"
     API-->>P1: 201 Created (booking + paymentCode + expiresAt)
 ```
@@ -158,7 +158,7 @@ sequenceDiagram
 ## 🚀 Khởi chạy nhanh (Quickstart)
 
 ### Yêu cầu môi trường
-- **Node.js** `>= 20` (khuyến nghị Node 22 LTS) & **npm** `>= 10`
+- **Node.js** `>= 20.19` (khuyến nghị Node 22 LTS — yêu cầu `>= 20.19` cho flag `--env-file-if-exists` của lệnh `prisma:migrate`) & **npm** `>= 10`
 - **Docker** & **Docker Compose** (để chạy PostgreSQL 16, Redis 7 và `grafana/k6`)
 
 ### 1. Khởi động hạ tầng & cài đặt phụ thuộc
@@ -169,8 +169,11 @@ cp .env.example .env
 # 2. Khởi động PostgreSQL 16 + Redis 7
 docker compose up -d
 
-# 3. Cài đặt dependencies toàn monorepo
+# 3. Cài đặt dependencies toàn monorepo (tự động build @pickleslot/shared qua postinstall)
 npm install
+
+# 4. Build gói @pickleslot/shared (chạy tường minh trước khi start API/Web hoặc sau khi sửa packages/shared)
+npm run build -w @pickleslot/shared
 ```
 
 ### 2. Chạy Prisma Migration & Seed dữ liệu mẫu
@@ -232,13 +235,13 @@ $env:BOOKING_HOLD_MINUTES_OVERRIDE="1"; $env:THROTTLE_LIMIT="1000"; npm run star
    - Tab thua nhận lỗi `409 Conflict` rõ ràng và **lưới sân tự động đổi màu vàng ("Đang giữ chỗ") qua Socket.IO** không cần F5.
 
 ### Bước 2 — Chứng minh Webhook Idempotency (`DUPLICATE_X3`)
-1. Trên trang `/mock-pay/[paymentCode]` của Tab thắng, bấm nút **"Giả lập Duplicate Webhook ×3"** (`DUPLICATE_X3`).
+1. Trên trang `/mock-pay/[paymentCode]` của Tab thắng, bấm nút **"Demo: Gửi trùng Webhook x3 đồng thời"** (`DUPLICATE_X3`).
 2. Giải thích với hội đồng: hệ thống ký HMAC-SHA256 và bắn **3 webhook trùng `eventId` song song** (`Promise.all`). Kết quả trả về hiển thị đúng **1 lần `CONFIRMED`** và **2 lần `idempotent: true`**, đơn chuyển `CONFIRMED`, ô sân trên Tab 2 đổi màu xanh realtime.
 
 ### Bước 3 — Chứng minh Auto-Expiration & Late-Payment Reconciliation
 1. Tạo thêm 1 đơn giữ chỗ mới (thời hạn 1 phút nhờ `BOOKING_HOLD_MINUTES_OVERRIDE=1`), **không thanh toán** và chờ đồng hồ đếm về `00:00`.
 2. Đúng mốc hết hạn, **BullMQ Delayed Worker** (được bảo vệ bởi Cron Sweeper) tự chuyển đơn sang `EXPIRED`, giải phóng slot realtime trên lịch và hoàn `used_count` voucher.
-3. Ngay trên trang Mock VietQR của đơn đã `EXPIRED`, bấm **"Thanh toán thành công (Late Payment)"**:
+3. Ngay trên trang Mock VietQR của đơn đã `EXPIRED`, bấm **"Demo bảo vệ: Giả lập Webhook thanh toán muộn (sau khi hết hạn)"**:
    - Hệ thống **từ chối hồi sinh booking** (bảo vệ slot đã nhả cho người khác), đánh dấu thanh toán là `LATE_PAYMENT_NEEDS_REFUND`.
 4. Đăng nhập `admin@pickleslot.vn` → vào `/admin/reconciliation` → thấy ngay cảnh báo giao dịch thanh toán trễ → bấm **Xác nhận đã hoàn tiền (`REFUNDED`)**.
 

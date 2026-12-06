@@ -2,11 +2,12 @@
   "name": "pickleslot",
   "private": true,
   "workspaces": [
-    "apps/*",
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
+    "postinstall": "npm run build -w @pickleslot/shared",
+    "build": "npm run build -w @pickleslot/shared && npm run build -w @pickleslot/api && npm run build -w @pickleslot/web",
     "test": "npm test --workspaces --if-present"
   }
 }

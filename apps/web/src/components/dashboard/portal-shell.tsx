@@ -74,7 +74,7 @@ export function PortalShell({
     }
     const badgeColor =
       isActive
-        ? 'bg-white/25 text-primary-foreground dark:bg-[#0B1220]/25'
+        ? 'bg-white text-primary-hover dark:bg-[#0B1220] dark:text-primary'
         : item.badgeVariant === 'destructive'
           ? 'bg-destructive/15 text-[#B91C1C] dark:text-[#FCA5A5]'
           : item.badgeVariant === 'held'

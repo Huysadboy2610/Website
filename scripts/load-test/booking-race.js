@@ -90,20 +90,20 @@ export function setup() {
     if (availRes.status === 200) {
       const avail = availRes.json();
       const courtAvail = (avail.courts || []).find((c) => c.id === court.id);
-      const occupied = courtAvail
-        ? [...(courtAvail.bookings || []), ...(courtAvail.blocks || [])]
-        : [];
       const candStart = Date.parse(
         `${candidateDate}T${String(candidateHour).padStart(2, '0')}:00:00+07:00`,
       );
       const candEnd = Date.parse(
         `${candidateDate}T${String(candidateHour + 1).padStart(2, '0')}:00:00+07:00`,
       );
-      const hasOverlap = occupied.some((item) => {
-        const s = Date.parse(item.startTime);
-        const e = Date.parse(item.endTime);
-        return s < candEnd && e > candStart;
-      });
+      const hasOverlap =
+        !courtAvail ||
+        (courtAvail.slots || []).some(
+          (s) =>
+            s.status !== 'AVAILABLE' &&
+            Date.parse(s.startTime) < candEnd &&
+            Date.parse(s.endTime) > candStart,
+        );
       if (!hasOverlap) {
         dateStr = candidateDate;
         startHour = candidateHour;

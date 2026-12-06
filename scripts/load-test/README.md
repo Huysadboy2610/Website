@@ -16,8 +16,11 @@ Bộ 3 kịch bản `k6` dùng để kiểm chứng trực tiếp các bất bi�
    npm run prisma:migrate -w @pickleslot/api
    npm run prisma:seed -w @pickleslot/api
    ```
-2. Khởi động API (đặt `THROTTLE_LIMIT=1000` khi chạy load test từ cùng 1 IP localhost để không bị per-IP rate limiter mặc định `120 req/phút` chặn):
+2. Build `@pickleslot/shared` và `@pickleslot/api`, sau đó khởi động API (đặt `THROTTLE_LIMIT=1000` khi chạy load test từ cùng 1 IP localhost để không bị per-IP rate limiter mặc định `120 req/phút` chặn):
    ```bash
+   npm run build -w @pickleslot/shared
+   npm run build -w @pickleslot/api
+
    # Linux / macOS
    THROTTLE_LIMIT=1000 npm run start -w @pickleslot/api
 
