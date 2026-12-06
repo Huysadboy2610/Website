@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -22,12 +22,25 @@ import { VenuesModule } from './modules/venues/venues.module';
       envFilePath: ['.env', '../../.env'],
     }),
     ScheduleModule.forRoot(),
-    ThrottlerModule.forRoot([
-      {
-        ttl: 60_000,
-        limit: 120,
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const rawLimit = Number.parseInt(
+          config.get<string>('THROTTLE_LIMIT') || process.env.THROTTLE_LIMIT || '120',
+          10,
+        );
+        const rawTtl = Number.parseInt(
+          config.get<string>('THROTTLE_TTL_MS') || process.env.THROTTLE_TTL_MS || '60000',
+          10,
+        );
+        return [
+          {
+            ttl: Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : 60_000,
+            limit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 120,
+          },
+        ];
       },
-    ]),
+    }),
     CommonModule,
     AuthModule,
     VenuesModule,
