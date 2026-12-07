@@ -18,6 +18,7 @@ interface SeedCourtInput {
   name: string;
   surfaceType: SurfaceType;
   displayOrder: number;
+  surchargeVnd?: number;
 }
 
 interface SeedVenueInput {
@@ -84,10 +85,15 @@ const SEED_VENUES: SeedVenueInput[] = [
     weekendOffPeakVnd: 200000,
     weekendPeakVnd: 280000,
     courts: [
-      { name: 'Court 1 - Indoor Pro', surfaceType: SurfaceType.INDOOR, displayOrder: 1 },
-      { name: 'Court 2 - Indoor Pro', surfaceType: SurfaceType.INDOOR, displayOrder: 2 },
-      { name: 'Court 3 - Covered', surfaceType: SurfaceType.COVERED, displayOrder: 3 },
-      { name: 'Court 4 - Outdoor', surfaceType: SurfaceType.OUTDOOR, displayOrder: 4 },
+      { name: 'Sân Thường 1', surfaceType: SurfaceType.OUTDOOR, displayOrder: 1 },
+      { name: 'Sân Thường 2', surfaceType: SurfaceType.OUTDOOR, displayOrder: 2 },
+      { name: 'Sân Thường 3', surfaceType: SurfaceType.OUTDOOR, displayOrder: 3 },
+      { name: 'Sân VIP 1', surfaceType: SurfaceType.COVERED, displayOrder: 4, surchargeVnd: 60000 },
+      { name: 'Sân VIP 2', surfaceType: SurfaceType.COVERED, displayOrder: 5, surchargeVnd: 60000 },
+      { name: 'Sân VIP 3', surfaceType: SurfaceType.COVERED, displayOrder: 6, surchargeVnd: 60000 },
+      { name: 'Sân Luxury 1', surfaceType: SurfaceType.INDOOR, displayOrder: 7, surchargeVnd: 140000 },
+      { name: 'Sân Luxury 2', surfaceType: SurfaceType.INDOOR, displayOrder: 8, surchargeVnd: 140000 },
+      { name: 'Sân Luxury 3', surfaceType: SurfaceType.INDOOR, displayOrder: 9, surchargeVnd: 140000 },
     ],
   },
   {
@@ -193,6 +199,15 @@ async function main(): Promise<void> {
       },
     });
 
+    const seededCourtNames = venueInput.courts.map((c) => c.name);
+    await prisma.court.updateMany({
+      where: {
+        venueId: venue.id,
+        name: { notIn: seededCourtNames },
+      },
+      data: { isActive: false },
+    });
+
     for (const courtInput of venueInput.courts) {
       const existingCourt = await prisma.court.findFirst({
         where: {
@@ -201,6 +216,7 @@ async function main(): Promise<void> {
         },
       });
 
+      let courtId: string;
       if (existingCourt) {
         await prisma.court.update({
           where: { id: existingCourt.id },
@@ -210,8 +226,9 @@ async function main(): Promise<void> {
             isActive: true,
           },
         });
+        courtId = existingCourt.id;
       } else {
-        await prisma.court.create({
+        const created = await prisma.court.create({
           data: {
             venueId: venue.id,
             name: courtInput.name,
@@ -219,6 +236,52 @@ async function main(): Promise<void> {
             displayOrder: courtInput.displayOrder,
             isActive: true,
           },
+        });
+        courtId = created.id;
+      }
+
+      const surcharge = 'surchargeVnd' in courtInput ? (courtInput.surchargeVnd ?? 0) : 0;
+      if (surcharge > 0) {
+        await prisma.$transaction(async (tx) => {
+          await tx.pricingRule.deleteMany({
+            where: { venueId: venue.id, courtId },
+          });
+          await tx.pricingRule.createMany({
+            data: [
+              {
+                venueId: venue.id,
+                courtId,
+                dayType: DayType.WEEKDAY,
+                startTime: '06:00',
+                endTime: '17:00',
+                pricePerHourVnd: venueInput.weekdayOffPeakVnd + surcharge,
+              },
+              {
+                venueId: venue.id,
+                courtId,
+                dayType: DayType.WEEKDAY,
+                startTime: '17:00',
+                endTime: '22:00',
+                pricePerHourVnd: venueInput.weekdayPeakVnd + surcharge,
+              },
+              {
+                venueId: venue.id,
+                courtId,
+                dayType: DayType.WEEKEND,
+                startTime: '06:00',
+                endTime: '17:00',
+                pricePerHourVnd: venueInput.weekendOffPeakVnd + surcharge,
+              },
+              {
+                venueId: venue.id,
+                courtId,
+                dayType: DayType.WEEKEND,
+                startTime: '17:00',
+                endTime: '22:00',
+                pricePerHourVnd: venueInput.weekendPeakVnd + surcharge,
+              },
+            ],
+          });
         });
       }
     }

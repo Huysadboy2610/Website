@@ -3,43 +3,43 @@
 @tailwind utilities;
 
 :root {
-  --color-primary: #0284C7;
-  --color-primary-hover: #0369A1;
+  --color-primary: #16A34A;
+  --color-primary-hover: #15803D;
   --color-on-primary: #FFFFFF;
 
-  --color-accent: #059669;
-  --color-accent-hover: #047857;
+  --color-accent: #166534;
+  --color-accent-hover: #14532D;
   --color-on-accent: #FFFFFF;
 
   --color-held: #D97706;
   --color-booked: #64748B;
   --color-destructive: #DC2626;
 
-  --color-background: #F0F9FF;
+  --color-background: #F0FDF4;
   --color-card: #FFFFFF;
   --color-foreground: #0F172A;
-  --color-muted: #EFF7FB;
+  --color-muted: #ECFDF5;
   --color-muted-foreground: #475569;
-  --color-border: #D4E8F5;
+  --color-border: #BBF7D0;
 
   color-scheme: light;
 }
 
 .dark {
-  --color-background: #0B1220;
-  --color-card: #111C2E;
-  --color-foreground: #F1F5F9;
-  --color-muted: #1B2A42;
-  --color-muted-foreground: #94A3B8;
-  --color-border: #243652;
+  --color-background: #07130D;
+  --color-card: #0D1F16;
+  --color-foreground: #F0FDF4;
+  --color-muted: #132B1F;
+  --color-muted-foreground: #A7C4B5;
+  --color-border: #1E402E;
 
-  --color-primary: #38BDF8;
-  --color-primary-hover: #0EA5E9;
-  --color-on-primary: #0B1220;
+  --color-primary: #22C55E;
+  --color-primary-hover: #16A34A;
+  --color-on-primary: #052E16;
 
   --color-accent: #10B981;
   --color-accent-hover: #34D399;
-  --color-on-accent: #0B1220;
+  --color-on-accent: #052E16;
 
   --color-held: #F59E0B;
   --color-booked: #64748B;

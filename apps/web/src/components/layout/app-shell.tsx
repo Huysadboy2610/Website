@@ -4,11 +4,15 @@ import * as React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
+  BookOpenText,
   Buildings,
   CalendarCheck,
   ChartLineUp,
-  Compass,
+  FacebookLogo,
+  House,
+  MapPin,
   Moon,
+  PhoneCall,
   Racquet,
   ShieldCheck,
   SignIn,
@@ -21,6 +25,7 @@ import {
   Users,
 } from '@phosphor-icons/react';
 import { UserRole } from '@pickleslot/shared';
+import { SupportChatbot } from '@/components/chat/support-chatbot';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -38,81 +43,53 @@ interface NavItem {
 }
 
 function getNavItems(role?: UserRole): NavItem[] {
+  const baseItems: NavItem[] = [
+    {
+      href: '/',
+      label: 'Trang chủ',
+      shortLabel: 'Trang chủ',
+      icon: House,
+      matchExact: true,
+    },
+    {
+      href: '/huong-dan',
+      label: 'Hướng dẫn',
+      shortLabel: 'Hướng dẫn',
+      icon: BookOpenText,
+    },
+    {
+      href: '/my-bookings',
+      label: 'Lịch của tôi',
+      shortLabel: 'Lịch đặt',
+      icon: CalendarCheck,
+    },
+  ];
+
   if (role === UserRole.OWNER) {
     return [
+      ...baseItems,
       {
         href: '/owner',
-        label: 'Tổng quan',
-        shortLabel: 'Tổng quan',
-        icon: ChartLineUp,
-        matchExact: true,
-      },
-      {
-        href: '/owner/venues',
-        label: 'Cụm sân',
-        shortLabel: 'Cụm sân',
+        label: 'Chủ sân',
+        shortLabel: 'Chủ sân',
         icon: Storefront,
-      },
-      {
-        href: '/owner/bookings',
-        label: 'Đặt chỗ',
-        shortLabel: 'Đặt chỗ',
-        icon: CalendarCheck,
-      },
-      {
-        href: '/owner/promotions',
-        label: 'Khuyến mãi',
-        shortLabel: 'Ưu đãi',
-        icon: Tag,
       },
     ];
   }
 
   if (role === UserRole.ADMIN) {
     return [
+      ...baseItems,
       {
         href: '/admin',
-        label: 'Tổng quan',
-        shortLabel: 'Tổng quan',
-        icon: ChartLineUp,
-        matchExact: true,
-      },
-      {
-        href: '/admin/venues',
-        label: 'Duyệt sân',
-        shortLabel: 'Duyệt sân',
+        label: 'Admin',
+        shortLabel: 'Admin',
         icon: Buildings,
-      },
-      {
-        href: '/admin/users',
-        label: 'Người dùng',
-        shortLabel: 'Tài khoản',
-        icon: Users,
-      },
-      {
-        href: '/admin/promotions',
-        label: 'Khuyến mãi',
-        shortLabel: 'Ưu đãi',
-        icon: Tag,
       },
     ];
   }
 
-  return [
-    {
-      href: '/',
-      label: 'Khám phá sân',
-      shortLabel: 'Khám phá',
-      icon: Compass,
-      matchExact: true,
-    },
-    {
-      href: '/my-bookings',
-      label: 'Đặt chỗ của tôi',
-      shortLabel: 'Đặt chỗ',
-      icon: CalendarCheck,
-    },
-  ];
+  return baseItems;
 }
 
 function getRoleLabel(role: UserRole): string {
@@ -161,21 +138,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const mobileTabs = React.useMemo<NavItem[]>(() => {
     if (user) {
-      return navItems;
+      return navItems.slice(0, 4);
     }
     return [
-      ...navItems,
+      ...navItems.slice(0, 3),
       {
         href: '/login',
         label: 'Đăng nhập',
         shortLabel: 'Đăng nhập',
         icon: SignIn,
-      },
-      {
-        href: '/register',
-        label: 'Đăng ký',
-        shortLabel: 'Đăng ký',
-        icon: UserPlus,
       },
     ];
   }, [user, navItems]);
@@ -200,18 +171,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b border-border bg-card/90 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-6">
             <Link
               href="/"
               className="inline-flex min-h-[44px] items-center gap-2.5 rounded-xl pr-2 transition-opacity hover:opacity-90"
             >
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-primary-hover text-primary-foreground shadow-soft dark:bg-primary">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-primary-hover text-primary-foreground shadow-soft dark:bg-primary dark:text-[#052E16]">
                 <Racquet size={22} weight="bold" />
               </span>
               <span className="font-heading text-2xl font-bold tracking-tight text-foreground">
-                Pickle<span className="text-primary-hover dark:text-primary">Slot</span>
+                Pickle
+                <span className="text-primary-hover dark:text-primary">Slot</span>
               </span>
             </Link>
 
@@ -313,6 +285,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </div>
 
                     <div className="mt-1.5 flex flex-col gap-1">
+                      {user.role === UserRole.OWNER ? (
+                        <Link
+                          href="/owner"
+                          role="menuitem"
+                          className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
+                        >
+                          <ChartLineUp size={18} weight="bold" />
+                          <span>Bảng điều khiển Chủ sân</span>
+                        </Link>
+                      ) : null}
+                      {user.role === UserRole.ADMIN ? (
+                        <Link
+                          href="/admin"
+                          role="menuitem"
+                          className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
+                        >
+                          <Users size={18} weight="bold" />
+                          <span>Bảng điều khiển Admin</span>
+                        </Link>
+                      ) : null}
+                      <Link
+                        href="/my-bookings"
+                        role="menuitem"
+                        className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
+                      >
+                        <Tag size={18} weight="bold" />
+                        <span>Lịch đặt của tôi</span>
+                      </Link>
                       <button
                         type="button"
                         role="menuitem"
@@ -337,7 +337,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </Link>
                 <Link
                   href="/register"
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-hover px-4 text-sm font-semibold text-primary-foreground shadow-soft transition-all hover:brightness-95 dark:bg-primary dark:hover:bg-primary-hover"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-hover px-4 text-sm font-semibold text-primary-foreground shadow-soft transition-all hover:brightness-95 dark:bg-primary dark:text-[#052E16] dark:hover:bg-primary-hover"
                 >
                   <UserPlus size={18} />
                   <span>Đăng ký</span>
@@ -348,9 +348,107 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 pb-24 sm:px-6 md:pb-10 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
         {children}
       </main>
+
+      {/* Global Green & White Footer */}
+      <footer className="mt-8 border-t border-border bg-card pb-24 md:pb-8">
+        <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:px-6 md:grid-cols-3 lg:px-8">
+          <div className="flex flex-col gap-2.5">
+            <Link href="/" className="inline-flex w-fit items-center gap-2.5">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-primary-hover text-primary-foreground dark:bg-primary dark:text-[#052E16]">
+                <Racquet size={20} weight="bold" />
+              </span>
+              <span className="font-heading text-xl font-bold tracking-tight text-foreground">
+                Pickle
+                <span className="text-primary-hover dark:text-primary">Slot</span>
+              </span>
+            </Link>
+            <p className="max-w-xs text-xs leading-relaxed text-muted-foreground sm:text-sm">
+              Hệ thống đặt sân Pickleball trực tuyến theo thời gian thực — 9 sân
+              chuẩn USAPA (Thường, VIP &amp; Luxury) giữ chỗ tức thì không trùng
+              lịch.
+            </p>
+            <p className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <MapPin
+                size={15}
+                weight="fill"
+                aria-hidden="true"
+                className="shrink-0 text-primary-hover dark:text-primary"
+              />
+              <span>28 Xuân Thủy, Thảo Điền, TP. Thủ Đức, TP.HCM</span>
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <h2 className="font-heading text-base font-bold uppercase tracking-wide text-foreground">
+              Liên kết nhanh
+            </h2>
+            <ul className="flex flex-col gap-1.5 text-sm font-medium text-muted-foreground">
+              <li>
+                <Link
+                  href="/"
+                  className="inline-flex items-center gap-1.5 transition-colors hover:text-primary-hover dark:hover:text-primary"
+                >
+                  Trang chủ &amp; Danh sách 9 sân
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/huong-dan"
+                  className="inline-flex items-center gap-1.5 transition-colors hover:text-primary-hover dark:hover:text-primary"
+                >
+                  Hướng dẫn đặt sân &amp; Bảng giá 3 hạng
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/my-bookings"
+                  className="inline-flex items-center gap-1.5 transition-colors hover:text-primary-hover dark:hover:text-primary"
+                >
+                  Lịch đặt của tôi
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <h2 className="font-heading text-base font-bold uppercase tracking-wide text-foreground">
+              Liên hệ đặt sân &amp; Hỗ trợ
+            </h2>
+            <div className="flex flex-col gap-2">
+              <a
+                href="tel:0905467532"
+                className="inline-flex min-h-[44px] w-fit items-center gap-2.5 rounded-xl border border-primary/35 bg-muted px-4 py-2 text-sm font-bold text-primary-hover transition-colors hover:bg-primary/15 dark:text-primary"
+              >
+                <PhoneCall size={18} weight="fill" aria-hidden="true" />
+                <span>Hotline: 0905467532</span>
+              </a>
+              <a
+                href="https://www.facebook.com/huy.vo.59895"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[44px] w-fit items-center gap-2.5 rounded-xl border border-border bg-background px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary/50 hover:bg-muted"
+              >
+                <FacebookLogo
+                  size={18}
+                  weight="fill"
+                  aria-hidden="true"
+                  className="text-primary-hover dark:text-primary"
+                />
+                <span>Facebook: Huy Vo (PickleSlot)</span>
+              </a>
+            </div>
+          </div>
+        </div>
+        <div className="border-t border-border/70 px-4 py-3 text-center text-xs text-muted-foreground">
+          © {new Date().getFullYear()} PickleSlot. Mở cửa 06:00 – 22:00 hàng ngày.
+        </div>
+      </footer>
+
+      {/* Floating Smart Customer Support Chatbot */}
+      <SupportChatbot />
 
       <nav
         aria-label="Điều hướng di động"
